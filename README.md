@@ -16,3 +16,7 @@ A tiny macOS menu bar app that warms (and dims) your screen, like f.lux but with
 ```
 
 Needs Xcode command-line tools and macOS 14+.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
