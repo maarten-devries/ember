@@ -49,11 +49,8 @@ struct EmberApp: App {
         _model = StateObject(wrappedValue: m)
         HotKeys.install()
         HotKeys.register(kVK_ANSI_E, id: 1) { m.enabled.toggle() }
-        HotKeys.register(kVK_LeftArrow, id: 2) { m.nudge(kelvinFactor: 0.88) }
-        HotKeys.register(kVK_RightArrow, id: 3) { m.nudge(kelvinFactor: 1 / 0.88) }
-        HotKeys.register(kVK_DownArrow, id: 4) { m.nudge(brightnessDelta: -0.05) }
-        HotKeys.register(kVK_UpArrow, id: 5) { m.nudge(brightnessDelta: 0.05) }
-        HotKeys.register(kVK_ANSI_S, id: 6) { m.manual = false; m.enabled = true }
+        HotKeys.register(kVK_RightArrow, id: 2) { m.nudge(kelvinFactor: 0.88) }
+        HotKeys.register(kVK_LeftArrow, id: 3) { m.nudge(kelvinFactor: 1 / 0.88) }
     }
 
     var body: some Scene {
@@ -61,7 +58,7 @@ struct EmberApp: App {
             PanelView(model: model)
                 .onAppear { delegate.model = model }
         } label: {
-            Image(systemName: model.enabled ? "flame.fill" : "flame")
+            Image(systemName: model.isOn ? "flame.fill" : "flame")
         }
         .menuBarExtraStyle(.window)
     }
@@ -75,26 +72,31 @@ struct PanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            Picker("", selection: $model.manual) {
-                Text("Schedule").tag(false)
-                Text("Manual").tag(true)
+            VStack(alignment: .leading, spacing: 10) {
+                RednessSlider(kelvin: $model.kelvin)
+                HStack {
+                    TimeField(title: "On at", minutes: $model.onMin)
+                    Spacer()
+                    TimeField(title: "Off at", minutes: $model.offMin)
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
             .disabled(!model.enabled)
-
-            if model.manual { manualSection } else { scheduleSection }
-
             Divider()
             footer
         }
         .padding(16)
-        .frame(width: 340)
+        .frame(width: 300)
         .onAppear { model.launchAtLogin = model.launchAtLogin }
     }
 
     private var swatch: Color {
-        Color(red: model.current.r, green: model.current.g, blue: model.current.b)
+        let c = ColorTemp.rgb(model.kelvin)
+        return Color(red: c.r, green: c.g, blue: c.b)
+    }
+
+    private var status: String {
+        if !model.enabled { return "Off" }
+        return model.isOn ? "On until \(TimeField.label(model.offMin))" : "Off until \(TimeField.label(model.onMin))"
     }
 
     private var header: some View {
@@ -105,56 +107,16 @@ struct PanelView: View {
                 .frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Ember").font(.headline)
-                Text(model.enabled
-                     ? "\(Int(model.target.kelvin.rounded()))K · \(Int((model.target.brightness * 100).rounded()))% · \(model.phase)"
-                     : "Off")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(status).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer()
             Toggle("", isOn: $model.enabled).toggleStyle(.switch).labelsHidden()
         }
     }
 
-    private var manualSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TempSlider(kelvin: $model.manualK)
-            DimSlider(value: $model.manualB)
-            HStack {
-                preset("Daylight", 6500, 1)
-                preset("Halogen", 3400, 1)
-                preset("Candle", 1900, 0.9)
-            }
-            HStack {
-                preset("Ember", 1200, 0.75)
-                preset("Deep red", 500, 0.6)
-                preset("Cave", 500, 0.25)
-            }
-        }
-        .disabled(!model.enabled)
-    }
-
-    private func preset(_ name: String, _ k: Double, _ b: Double) -> some View {
-        Button(name) { model.manualK = k; model.manualB = b }
-            .buttonStyle(.bordered).controlSize(.small).frame(maxWidth: .infinity)
-    }
-
-    private var scheduleSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            PhaseRow(title: "Day", icon: "sun.max", minutes: $model.wakeMin, kelvin: $model.dayK, brightness: $model.dayB)
-            PhaseRow(title: "Evening", icon: "sunset", minutes: $model.eveningMin, kelvin: $model.eveK, brightness: $model.eveB)
-            PhaseRow(title: "Late night", icon: "moon.stars", minutes: $model.bedMin, kelvin: $model.nightK, brightness: $model.nightB)
-            HStack {
-                Text("Fade over").font(.caption)
-                Slider(value: $model.transitionMin, in: 0...120, step: 5)
-                Text("\(Int(model.transitionMin)) min").font(.caption).monospacedDigit().frame(width: 48, alignment: .trailing)
-            }
-        }
-        .disabled(!model.enabled)
-    }
-
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("⌃⌥⌘ E on/off · ←/→ warmer/cooler · ↓/↑ dimmer/brighter · S back to schedule")
+            Text("⌃⌥⌘ E on/off · ←/→ less/more red")
                 .font(.caption2).foregroundStyle(.secondary)
             HStack {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
@@ -167,36 +129,27 @@ struct PanelView: View {
     }
 }
 
-struct TempSlider: View {
+struct RednessSlider: View {
     @Binding var kelvin: Double
     var body: some View {
         HStack {
-            Image(systemName: "thermometer.medium").frame(width: 16)
-            // Slider runs warm (left) → cool (right), linear in mired so the warm end has room.
-            Slider(value: Binding(get: { -1e6 / kelvin }, set: { kelvin = (-1e6 / $0).rounded() }),
-                   in: (-1e6 / ColorTemp.minK)...(-1e6 / ColorTemp.maxK))
-                .tint(Color(red: 1, green: 0.45, blue: 0.1))
-            Text("\(Int(kelvin))K").font(.caption).monospacedDigit().frame(width: 48, alignment: .trailing)
+            Image(systemName: "flame").frame(width: 16)
+            // Left is neutral, right is pure red; linear in mired so the red end has room.
+            Slider(value: Binding(get: { 1e6 / kelvin }, set: { kelvin = (1e6 / $0).rounded() }),
+                   in: (1e6 / ColorTemp.maxK)...(1e6 / ColorTemp.minK))
+                .tint(Color(red: 1, green: 0.3, blue: 0.1))
         }
     }
 }
 
-struct DimSlider: View {
-    @Binding var value: Double
-    var body: some View {
-        HStack {
-            Image(systemName: "sun.min").frame(width: 16)
-            Slider(value: $value, in: 0.05...1)
-            Text("\(Int((value * 100).rounded()))%").font(.caption).monospacedDigit().frame(width: 48, alignment: .trailing)
-        }
-    }
-}
-
-struct PhaseRow: View {
-    let title: String, icon: String
+struct TimeField: View {
+    let title: String
     @Binding var minutes: Int
-    @Binding var kelvin: Double
-    @Binding var brightness: Double
+
+    static func label(_ minutes: Int) -> String {
+        let date = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
+    }
 
     private var time: Binding<Date> {
         Binding(
@@ -208,16 +161,10 @@ struct PhaseRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Label(title, systemImage: icon).font(.subheadline.weight(.medium))
-                Spacer()
-                Text("from").font(.caption).foregroundStyle(.secondary)
-                DatePicker("", selection: time, displayedComponents: .hourAndMinute)
-                    .labelsHidden().datePickerStyle(.field).frame(width: 80)
-            }
-            TempSlider(kelvin: $kelvin)
-            DimSlider(value: $brightness)
+        HStack(spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            DatePicker("", selection: time, displayedComponents: .hourAndMinute)
+                .labelsHidden().datePickerStyle(.field).frame(width: 80)
         }
     }
 }

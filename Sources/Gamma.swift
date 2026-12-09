@@ -9,7 +9,6 @@ struct RGB: Equatable {
     func lerp(to o: RGB, _ t: Double) -> RGB {
         RGB(r: r + (o.r - r) * t, g: g + (o.g - g) * t, b: b + (o.b - b) * t)
     }
-    func scaled(_ s: Double) -> RGB { RGB(r: r * s, g: g * s, b: b * s) }
     func distance(to o: RGB) -> Double { max(abs(r - o.r), abs(g - o.g), abs(b - o.b)) }
 }
 
@@ -41,12 +40,6 @@ enum ColorTemp {
         }
         let h = helland(k)
         return RGB(r: min(1, h.r / neutral.r), g: min(1, h.g / neutral.g), b: min(1, h.b / neutral.b))
-    }
-
-    /// Interpolate temperatures in mired space so ramps look perceptually even.
-    static func lerpK(_ a: Double, _ b: Double, _ t: Double) -> Double {
-        let ma = 1e6 / a, mb = 1e6 / b
-        return 1e6 / (ma + (mb - ma) * t)
     }
 }
 
