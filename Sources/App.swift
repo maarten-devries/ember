@@ -115,16 +115,12 @@ struct PanelView: View {
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("⌃⌥⌘ E on/off · ←/→ less/more red")
-                .font(.caption2).foregroundStyle(.secondary)
-            HStack {
-                Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
-                                                        set: { model.setLaunchAtLogin($0) }))
-                    .toggleStyle(.checkbox).font(.caption)
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }.controlSize(.small)
-            }
+        HStack {
+            Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
+                                                    set: { model.setLaunchAtLogin($0) }))
+                .toggleStyle(.checkbox).font(.caption)
+            Spacer()
+            Button("Quit") { NSApp.terminate(nil) }.controlSize(.small)
         }
     }
 }
